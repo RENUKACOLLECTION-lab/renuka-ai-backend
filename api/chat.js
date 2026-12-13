@@ -44,7 +44,7 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    const body = req.body || {};
+    let body = req.body;  if (typeof body === "string") {   try {     body = JSON.parse(body);   } catch {     return send(res, 400, {       error: "Invalid JSON request body."     });   } }  if (!body || typeof body !== "object" || Array.isArray(body)) {   return send(res, 400, {     error: "Request body must be a JSON object."   }); }
     const message = body.message;
 
     if (
