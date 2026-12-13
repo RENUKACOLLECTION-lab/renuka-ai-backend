@@ -1,6 +1,6 @@
 
 const ALLOWED_ORIGIN =
-  "https://dalalraghavmukesh-create.github.io";
+  "https://renukacollection-lab.github.io";
 
 const MODEL = "gemini-3.5-flash-lite";
 const MAX_MESSAGE_LENGTH = 1200;
