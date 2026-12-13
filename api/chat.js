@@ -2,7 +2,7 @@
 const ALLOWED_ORIGIN =
   "https://dalalraghavmukesh-create.github.io";
 
-const MODEL = "gemini-2.5-flash-lite";
+const MODEL = "gemini-3.5-flash-lite";
 const MAX_MESSAGE_LENGTH = 1200;
 const MAX_HISTORY_MESSAGES = 8;
 
