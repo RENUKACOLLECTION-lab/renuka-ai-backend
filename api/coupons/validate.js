@@ -14,7 +14,7 @@ module.exports = async function handler(req, res) {
     res.setHeader("Vary", "Origin");
   }
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   res.setHeader("Cache-Control", "no-store");
 
   if (origin && !ALLOWED_ORIGINS.has(origin)) {
@@ -41,6 +41,34 @@ module.exports = async function handler(req, res) {
     const code = typeof body.code === "string" ? body.code.trim().toUpperCase() : "";
     if (!/^[A-Z0-9_-]{3,30}$/.test(code)) {
       return send(res, 400, { error: "Enter a valid coupon code." });
+    }
+    let goldenUserId = null;
+    if (code.startsWith("GOLD-")) {
+      const tokenMatch = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
+      if (!tokenMatch) return send(res, 401, { error: "Sign in to the customer account that won this Golden Surprise coupon." });
+      const apiKey = process.env.SUPABASE_ANON_KEY || serviceKey;
+      const authResponse = await fetch(supabaseUrl.replace(/\/+$/, "") + "/auth/v1/user", {
+        headers: { apikey: apiKey, Authorization: "Bearer " + tokenMatch[1] },
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!authResponse.ok) return send(res, 401, { error: "Your customer session expired. Sign in again." });
+      const authUser = await authResponse.json();
+      if (!authUser || !authUser.id) return send(res, 401, { error: "Could not verify your customer account." });
+      goldenUserId = authUser.id;
+      const claimUrl = new URL(supabaseUrl.replace(/\/+$/, "") + "/rest/v1/golden_coupon_claims");
+      claimUrl.search = new URLSearchParams({ select: "user_id,coupon_code", user_id: "eq." + goldenUserId, coupon_code: "eq." + code, limit: "1" }).toString();
+      const claimResponse = await fetch(claimUrl, { headers: { apikey: serviceKey, Authorization: "Bearer " + serviceKey }, signal: AbortSignal.timeout(10000) });
+      if (!claimResponse.ok) {
+        console.error("Golden coupon claim check failed:", claimResponse.status, await claimResponse.text());
+        return send(res, 502, { error: "Could not verify this Golden Surprise reward. Please try again." });
+      }
+      const claimRows = await claimResponse.json();
+      if (!Array.isArray(claimRows) || !claimRows.length) return send(res, 403, { error: "This Golden Surprise code belongs to a different account or was not awarded." });
+      const redemptionUrl = new URL(supabaseUrl.replace(/\/+$/, "") + "/rest/v1/golden_coupon_redemptions");
+      redemptionUrl.search = new URLSearchParams({ select: "user_id", user_id: "eq." + goldenUserId, coupon_code: "eq." + code, limit: "1" }).toString();
+      const redemptionResponse = await fetch(redemptionUrl, { headers: { apikey: serviceKey, Authorization: "Bearer " + serviceKey }, signal: AbortSignal.timeout(10000) });
+      if (!redemptionResponse.ok) return send(res, 502, { error: "Could not check Golden Surprise redemption status." });
+      if ((await redemptionResponse.json()).length) return send(res, 400, { error: "This Golden Surprise reward has already been used for an order request." });
     }
     if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 50) {
       return send(res, 400, { error: "Cart must contain between 1 and 50 product lines." });
@@ -114,6 +142,9 @@ module.exports = async function handler(req, res) {
     const percent = Number(coupon.discount_percent);
     if (!Number.isFinite(percent) || percent <= 0 || percent > 100) {
       return send(res, 500, { error: "This coupon has an invalid discount configuration." });
+    }
+    if (code.startsWith("GOLD-") && percent >= 30) {
+      return send(res, 400, { error: "Golden Surprise coupons must be below 30%." });
     }
     let discount = Math.round((subtotal * percent / 100 + Number.EPSILON) * 100) / 100;
     if (coupon.max_discount_amount !== null && coupon.max_discount_amount !== undefined) {
